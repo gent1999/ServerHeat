@@ -14,13 +14,19 @@ import { settingsRouter } from './routes/settings';
 import { financeRouter } from './routes/finance';
 import { newsletterRouter } from './routes/newsletter';
 import { adsRouter } from './routes/ads';
+import { submissionsRouter } from './routes/submissions';
+import { handleStripeWebhook } from './routes/stripeWebhook';
 import { errorHandler } from './middleware/error-handler';
-
-const allowedOrigins = (process.env.CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+import { ALLOWED_ORIGINS } from './lib/siteOrigins';
 
 export const app = express();
 
-app.use(cors({ origin: allowedOrigins.length ? allowedOrigins : true }));
+app.use(cors({ origin: ALLOWED_ORIGINS }));
+
+// Stripe webhook needs the exact raw request body for signature
+// verification, so it must be registered before the global JSON parser.
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), handleStripeWebhook);
+
 app.use(express.json({ limit: '2mb' }));
 
 app.get('/health', (_req, res) => res.json({ ok: true }));
@@ -38,5 +44,6 @@ app.use('/api/settings', settingsRouter);
 app.use('/api/finance', financeRouter);
 app.use('/api/newsletter', newsletterRouter);
 app.use('/api/ads', adsRouter);
+app.use('/api/submissions', submissionsRouter);
 
 app.use(errorHandler);

@@ -23,6 +23,7 @@
     "googleapis": "^176.0.0",
     "jsonwebtoken": "^9.0.2",
     "nodemailer": "^10.1.0",
+    "stripe": "^17.7.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

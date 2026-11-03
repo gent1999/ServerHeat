@@ -394,6 +394,58 @@ model Payout {
   @@map("payouts")
 }
 
+// ---------------------------------------------------------------------------
+// Music submissions -- ported from Cry808/Server808's working system (see
+// that repo's music_submissions table). Two tiers: free (standard review
+// queue) and priority ($5 via Stripe Checkout, skip-the-line). Checkout
+// payment confirmation only ever happens via the Stripe webhook (see
+// routes/stripeWebhook.ts) -- never trust the client's own return redirect.
+
+enum SubmissionType {
+  free
+  priority
+
+  @@map("submission_type")
+}
+
+enum SubmissionStatus {
+  pending
+  approved
+  rejected
+
+  @@map("submission_status")
+}
+
+model MusicSubmission {
+  id               BigInt           @id @default(autoincrement())
+  artistName       String           @map("artist_name")
+  email            String
+  title            String
+  genre            String?
+  instagramUrl     String?          @map("instagram_url")
+  content          String
+  youtubeUrl       String?          @map("youtube_url")
+  spotifyUrl       String?          @map("spotify_url")
+  soundcloudUrl    String?          @map("soundcloud_url")
+  appleMusicUrl    String?          @map("apple_music_url")
+  imageUrl         String?          @map("image_url")
+  submissionType   SubmissionType   @default(free) @map("submission_type")
+  // Cents, same convention as Cry808 -- 0 for free, 500 for the $5 tier.
+  paymentAmount    Int              @default(0) @map("payment_amount")
+  paymentId        String?          @map("payment_id")
+  stripeSessionId  String?          @map("stripe_session_id")
+  // Free text, not an enum -- mirrors Server808: 'free' | 'pending' |
+  // 'completed' | 'abandoned'. Only the Stripe webhook ever sets 'completed'.
+  paymentStatus    String           @default("pending") @map("payment_status")
+  submissionStatus SubmissionStatus @default(pending) @map("submission_status")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([submissionStatus])
+  @@index([createdAt(sort: Desc)])
+  @@map("music_submissions")
+}
+
 model Expense {
   id            BigInt               @id @default(autoincrement())
   name          String
