@@ -1,21 +1,14 @@
-import nodemailer, { Transporter } from 'nodemailer';
+import { Resend } from 'resend';
 
-// Same Gmail SMTP account/credential as routes/newsletter.ts -- see that
-// file's comment for the caveats (daily send caps, anti-spam throttling).
-// Fine for submission-volume notification emails.
-let _transporter: Transporter | null = null;
-function getTransporter(): Transporter | null {
-  if (!process.env.EMAIL_USER || !process.env.EMAIL_PASSWORD) return null;
-  if (!_transporter) {
-    _transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASSWORD },
-    });
-  }
-  return _transporter;
+let _resend: Resend | null = null;
+function getResend(): Resend | null {
+  if (!process.env.RESEND_API_KEY) return null;
+  if (!_resend) _resend = new Resend(process.env.RESEND_API_KEY);
+  return _resend;
 }
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
+const fromAddress = () => process.env.SUBMISSIONS_FROM_EMAIL || process.env.OWNER_EMAIL || 'contact@pluggpress.com';
 
 interface SubmissionEmailData {
   artistName: string;
@@ -72,8 +65,8 @@ function row(label: string, value?: string | null) {
 }
 
 export async function sendOwnerNotification(data: SubmissionEmailData) {
-  const transporter = getTransporter();
-  if (!transporter) return;
+  const resend = getResend();
+  if (!resend) return;
   try {
     const amount = data.paymentAmount > 0 ? `$${(data.paymentAmount / 100).toFixed(2)}` : 'Free';
     const html = wrap(`
@@ -96,20 +89,22 @@ export async function sendOwnerNotification(data: SubmissionEmailData) {
         <p style="margin:4px 0 0;color:#404040;font-size:14px;line-height:1.6;white-space:pre-wrap;">${data.content}</p>
       </td></tr>
     `);
-    await transporter.sendMail({
-      from: process.env.EMAIL_USER,
-      to: process.env.OWNER_EMAIL || process.env.EMAIL_USER,
+    const { error } = await resend.emails.send({
+      from: `ArtistHeat <${fromAddress()}>`,
+      to: process.env.OWNER_EMAIL || fromAddress(),
+      replyTo: data.email,
       subject: `🎵 New Submission — ${typeLabel(data.submissionType)} — ${data.artistName}`,
       html,
     });
+    if (error) throw new Error(error.message);
   } catch (err) {
     console.error('Owner notification email error:', err);
   }
 }
 
 export async function sendCustomerConfirmation(data: Pick<SubmissionEmailData, 'artistName' | 'email' | 'submissionType' | 'paymentAmount'>) {
-  const transporter = getTransporter();
-  if (!transporter) return;
+  const resend = getResend();
+  if (!resend) return;
   try {
     const amount = data.paymentAmount > 0 ? `$${(data.paymentAmount / 100).toFixed(2)}` : 'Free';
     const nextSteps =
@@ -130,12 +125,14 @@ export async function sendCustomerConfirmation(data: Pick<SubmissionEmailData, '
         <a href="${FRONTEND_URL}" style="display:inline-block;padding:14px 36px;background:#dc2626;color:#ffffff;text-decoration:none;font-weight:bold;font-size:13px;letter-spacing:0.1em;text-transform:uppercase;">Visit ArtistHeat &rarr;</a>
       </td></tr>
     `);
-    await transporter.sendMail({
-      from: process.env.EMAIL_USER,
+    const { error } = await resend.emails.send({
+      from: `ArtistHeat <${fromAddress()}>`,
       to: data.email,
+      replyTo: process.env.OWNER_EMAIL || fromAddress(),
       subject: `Submission received — ${data.artistName}`,
       html,
     });
+    if (error) throw new Error(error.message);
   } catch (err) {
     console.error('Customer confirmation email error:', err);
   }
