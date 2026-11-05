@@ -37,28 +37,34 @@ export async function handleStripeWebhook(req: Request, res: Response) {
           },
         });
 
-        sendOwnerNotification({
-          artistName: submission.artistName,
-          email: submission.email,
-          title: submission.title,
-          submissionType: submission.submissionType,
-          paymentAmount: submission.paymentAmount,
-          content: submission.content,
-          youtubeUrl: submission.youtubeUrl,
-          spotifyUrl: submission.spotifyUrl,
-          soundcloudUrl: submission.soundcloudUrl,
-          appleMusicUrl: submission.appleMusicUrl,
-          instagramUrl: submission.instagramUrl,
-          genre: submission.genre,
-          imageUrl: submission.imageUrl,
-        }).catch((e) => console.error(e));
+        // Must be awaited, not fire-and-forget -- on Vercel's serverless
+        // runtime the function execution can freeze the instant the
+        // response is sent, killing an in-flight Resend call before it
+        // ever reaches the network.
+        await Promise.all([
+          sendOwnerNotification({
+            artistName: submission.artistName,
+            email: submission.email,
+            title: submission.title,
+            submissionType: submission.submissionType,
+            paymentAmount: submission.paymentAmount,
+            content: submission.content,
+            youtubeUrl: submission.youtubeUrl,
+            spotifyUrl: submission.spotifyUrl,
+            soundcloudUrl: submission.soundcloudUrl,
+            appleMusicUrl: submission.appleMusicUrl,
+            instagramUrl: submission.instagramUrl,
+            genre: submission.genre,
+            imageUrl: submission.imageUrl,
+          }).catch((e) => console.error(e)),
 
-        sendCustomerConfirmation({
-          artistName: submission.artistName,
-          email: submission.email,
-          submissionType: submission.submissionType,
-          paymentAmount: submission.paymentAmount,
-        }).catch((e) => console.error(e));
+          sendCustomerConfirmation({
+            artistName: submission.artistName,
+            email: submission.email,
+            submissionType: submission.submissionType,
+            paymentAmount: submission.paymentAmount,
+          }).catch((e) => console.error(e)),
+        ]);
       }
     } else if (event.type === 'checkout.session.expired') {
       const session = event.data.object as Stripe.Checkout.Session;
