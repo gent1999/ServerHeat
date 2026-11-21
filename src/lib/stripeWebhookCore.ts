@@ -1,0 +1,91 @@
+import type Stripe from 'stripe';
+
+// ServerHeat shares one Stripe account with Server808 (Cry808 / PluggPress /
+// LowKeyGrid / 2KOveralls). Stripe delivers every subscribed event in the
+// account to EVERY webhook endpoint, and both backends number their
+// submissions 1, 2, 3... in separate databases -- so an event is only allowed
+// to touch a submission when it provably belongs to it:
+//   1. metadata.source, when present, must be ours (sessions created before
+//      the tag existed have none and fall through to rule 2);
+//   2. the event's Checkout Session ID must equal the stripe_session_id we
+//      stored when we created that session.
+// Anything else is acknowledged with 200 (so Stripe stops retrying) and
+// changes nothing.
+export const STRIPE_SOURCE = 'serverheat';
+
+export type WebhookOutcome =
+  | 'completed'
+  | 'duplicate'
+  | 'abandoned'
+  | 'not_pending'
+  | 'ignored_event_type'
+  | 'ignored_other_source'
+  | 'ignored_no_submission_id'
+  | 'ignored_unknown_submission'
+  | 'ignored_session_mismatch'
+  | 'ignored_unpaid';
+
+export interface StoredSubmission {
+  id: bigint;
+  stripeSessionId: string | null;
+  paymentStatus: string;
+}
+
+export interface SessionMatch {
+  id: bigint;
+  sessionId: string;
+  // True only for OUR tagged sessions whose stripe_session_id write failed
+  // right after creation: the conditional update may then also match NULL.
+  allowMissingStoredSession: boolean;
+}
+
+export interface WebhookStore<Row> {
+  find(id: bigint): Promise<StoredSubmission | null>;
+  /** Conditionally mark completed; returns the updated row, or null if nothing changed. */
+  markCompleted(match: SessionMatch, data: { amountTotal: number; paymentIntentId: string | null }): Promise<Row | null>;
+  /** Conditionally mark a still-pending submission abandoned; returns whether a row changed. */
+  markAbandoned(match: SessionMatch): Promise<boolean>;
+}
+
+export interface WebhookDeps<Row> {
+  store: WebhookStore<Row>;
+  notifyCompleted(row: Row): Promise<void>;
+}
+
+const PAID_STATUSES = new Set(['paid', 'no_payment_required']);
+
+export async function processStripeEvent<Row>(event: Stripe.Event, deps: WebhookDeps<Row>): Promise<WebhookOutcome> {
+  if (event.type !== 'checkout.session.completed' && event.type !== 'checkout.session.expired') {
+    return 'ignored_event_type';
+  }
+  const session = event.data.object as Stripe.Checkout.Session;
+  const source = session.metadata?.source;
+  if (source && source !== STRIPE_SOURCE) return 'ignored_other_source';
+
+  const rawId = session.metadata?.submission_id;
+  if (!rawId || !/^\d{1,18}$/.test(rawId)) return 'ignored_no_submission_id';
+  const id = BigInt(rawId);
+
+  const stored = await deps.store.find(id);
+  if (!stored) return 'ignored_unknown_submission';
+
+  const allowMissingStoredSession = stored.stripeSessionId === null && source === STRIPE_SOURCE;
+  if (stored.stripeSessionId !== session.id && !allowMissingStoredSession) return 'ignored_session_mismatch';
+  const match: SessionMatch = { id, sessionId: session.id, allowMissingStoredSession };
+
+  if (event.type === 'checkout.session.expired') {
+    return (await deps.store.markAbandoned(match)) ? 'abandoned' : 'not_pending';
+  }
+
+  // checkout.session.completed
+  if (!PAID_STATUSES.has(session.payment_status)) return 'ignored_unpaid';
+  if (stored.paymentStatus === 'completed') return 'duplicate';
+  const row = await deps.store.markCompleted(match, {
+    amountTotal: session.amount_total ?? 0,
+    paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
+  });
+  // null = another delivery of the same event got there first (concurrent retry).
+  if (!row) return 'duplicate';
+  await deps.notifyCompleted(row);
+  return 'completed';
+}

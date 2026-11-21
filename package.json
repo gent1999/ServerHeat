@@ -9,6 +9,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
+    "test": "node --import tsx --test test/*.test.ts",
     "seed:admin": "tsx src/scripts/seed-admin.ts",
     "prisma:generate": "prisma generate",
     "prisma:pull": "prisma db pull",

@@ -7,6 +7,7 @@ import { requireAuth } from '../middleware/auth';
 import { asyncHandler, HttpError } from '../middleware/error-handler';
 import { sendOwnerNotification, sendCustomerConfirmation } from '../lib/submissionEmail';
 import { SITE_RETURN_PATHS } from '../lib/siteOrigins';
+import { STRIPE_SOURCE } from '../lib/stripeWebhookCore';
 
 export const submissionsRouter = Router();
 
@@ -157,7 +158,9 @@ submissionsRouter.post(
       customer_email: data.email,
       success_url: `${origin}${returnPath}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${origin}${returnPath}?checkout=canceled`,
-      metadata: { submission_id: submission.id.toString() },
+      // `source` lets the shared Stripe account's other backend (Server808)
+      // recognise -- and ignore -- this session's webhook events.
+      metadata: { submission_id: submission.id.toString(), source: STRIPE_SOURCE },
     });
 
     await prisma.musicSubmission.update({ where: { id: submission.id }, data: { stripeSessionId: session.id } });
