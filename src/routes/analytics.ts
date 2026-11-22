@@ -271,15 +271,16 @@ analyticsRouter.get(
   requireAuth,
   requireAdminRole,
   asyncHandler(async (_req, res) => {
+    // Without Google service-account credentials, GA4 and Search Console are simply
+    // unavailable: report that per section (the dashboard renders each section's error)
+    // instead of failing the whole response, which broke the admin dashboard render.
     const auth = getAuth();
-    if (!auth) {
-      res.status(503).json({ error: 'Analytics is not configured on this server.' });
-      return;
-    }
+    const notConfigured = Promise.reject(new Error('Google Analytics / Search Console is not configured on this server.'));
+    notConfigured.catch(() => undefined);
 
     const [analyticsResult, searchConsoleResult, seoStatsResult] = await Promise.allSettled([
-      fetchGa4(auth),
-      fetchSearchConsole(auth),
+      auth ? fetchGa4(auth) : notConfigured,
+      auth ? fetchSearchConsole(auth) : notConfigured,
       fetchSeoStats(),
     ]);
 
