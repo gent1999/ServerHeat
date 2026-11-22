@@ -1,20 +1,19 @@
-import nodemailer, { Transporter } from 'nodemailer';
+import type { Transporter } from 'nodemailer';
+import { submissionsSmtp, createMailTransport } from './mailer';
 
 // contact@pluggpress.com is hosted on Namecheap Private Email
-// (mx1/mx2.privateemail.com). Separate env vars from EMAIL_USER/EMAIL_PASSWORD
-// on purpose -- those are the Gmail account routes/newsletter.ts still uses.
-let _transporter: Transporter | null = null;
-function getTransporter(): Transporter | null {
-  if (!process.env.SUBMISSIONS_EMAIL_USER || !process.env.SUBMISSIONS_EMAIL_PASSWORD) return null;
-  if (!_transporter) {
-    _transporter = nodemailer.createTransport({
-      host: 'mail.privateemail.com',
-      port: 587,
-      secure: false, // STARTTLS
-      auth: { user: process.env.SUBMISSIONS_EMAIL_USER, pass: process.env.SUBMISSIONS_EMAIL_PASSWORD },
-    });
+// (mx1/mx2.privateemail.com). Uses the shared business mailbox (SMTP_* -- see
+// lib/mailer.ts) when configured, otherwise SUBMISSIONS_EMAIL_USER/_PASSWORD on
+// mail.privateemail.com:587 exactly as before. Returns null (emails skipped)
+// when neither is set.
+let _mail: { transporter: Transporter; from: string } | null = null;
+function getMailer(): { transporter: Transporter; from: string } | null {
+  if (!_mail) {
+    const settings = submissionsSmtp();
+    if (!settings) return null;
+    _mail = { transporter: createMailTransport(settings), from: settings.from };
   }
-  return _transporter;
+  return _mail;
 }
 
 const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
@@ -74,8 +73,8 @@ function row(label: string, value?: string | null) {
 }
 
 export async function sendOwnerNotification(data: SubmissionEmailData) {
-  const transporter = getTransporter();
-  if (!transporter) return;
+  const mail = getMailer();
+  if (!mail) return;
   try {
     const amount = data.paymentAmount > 0 ? `$${(data.paymentAmount / 100).toFixed(2)}` : 'Free';
     const html = wrap(`
@@ -98,9 +97,9 @@ export async function sendOwnerNotification(data: SubmissionEmailData) {
         <p style="margin:4px 0 0;color:#404040;font-size:14px;line-height:1.6;white-space:pre-wrap;">${data.content}</p>
       </td></tr>
     `);
-    await transporter.sendMail({
-      from: process.env.SUBMISSIONS_EMAIL_USER,
-      to: process.env.OWNER_EMAIL || process.env.SUBMISSIONS_EMAIL_USER,
+    await mail.transporter.sendMail({
+      from: mail.from,
+      to: process.env.OWNER_EMAIL || mail.from,
       replyTo: data.email,
       subject: `🎵 New Submission — ${typeLabel(data.submissionType)} — ${data.artistName}`,
       html,
@@ -111,8 +110,8 @@ export async function sendOwnerNotification(data: SubmissionEmailData) {
 }
 
 export async function sendCustomerConfirmation(data: Pick<SubmissionEmailData, 'artistName' | 'email' | 'submissionType' | 'paymentAmount'>) {
-  const transporter = getTransporter();
-  if (!transporter) return;
+  const mail = getMailer();
+  if (!mail) return;
   try {
     const amount = data.paymentAmount > 0 ? `$${(data.paymentAmount / 100).toFixed(2)}` : 'Free';
     const nextSteps =
@@ -133,10 +132,10 @@ export async function sendCustomerConfirmation(data: Pick<SubmissionEmailData, '
         <a href="${FRONTEND_URL}" style="display:inline-block;padding:14px 36px;background:#dc2626;color:#ffffff;text-decoration:none;font-weight:bold;font-size:13px;letter-spacing:0.1em;text-transform:uppercase;">Visit ArtistHeat &rarr;</a>
       </td></tr>
     `);
-    await transporter.sendMail({
-      from: process.env.SUBMISSIONS_EMAIL_USER,
+    await mail.transporter.sendMail({
+      from: mail.from,
       to: data.email,
-      replyTo: process.env.OWNER_EMAIL || process.env.SUBMISSIONS_EMAIL_USER,
+      replyTo: process.env.OWNER_EMAIL || mail.from,
       subject: `Submission received — ${data.artistName}`,
       html,
     });

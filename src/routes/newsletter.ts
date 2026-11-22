@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import nodemailer, { Transporter } from 'nodemailer';
+import type { Transporter } from 'nodemailer';
+import { newsletterSmtp, createMailTransport } from '../lib/mailer';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middleware/auth';
 import { asyncHandler, HttpError } from '../middleware/error-handler';
@@ -13,25 +14,22 @@ const FRONTEND_URL = process.env.FRONTEND_URL || 'http://localhost:3000';
 // /send actually needs it; /subscribe, /subscribers, /unsubscribe all work
 // without this configured at all.
 //
-// Gmail SMTP (same EMAIL_USER/EMAIL_PASSWORD App Password this project's
-// sibling, Server808, already uses for its own notification emails) --
-// chosen over a dedicated transactional-email API on request. Worth noting
-// for whoever reads this later: Gmail enforces fairly strict daily sending
-// caps and its anti-spam systems can throttle or flag an account for
-// bulk/marketing-style sends, which a purpose-built provider wouldn't hit.
+// Sends through the shared business mailbox (SMTP_* -- see lib/mailer.ts) when
+// configured, otherwise through Gmail SMTP with EMAIL_USER/EMAIL_PASSWORD (an
+// App Password) exactly as before. Worth noting for whoever reads this later:
+// mailbox providers enforce sending caps and can throttle or flag an account
+// for bulk/marketing-style sends, which a purpose-built provider wouldn't hit.
 // Fine for this site's current subscriber volume; revisit if that changes.
-let _transporter: Transporter | null = null;
-function getTransporter(): Transporter {
-  if (!_transporter) {
-    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASSWORD) {
-      throw new HttpError(500, 'EMAIL_USER/EMAIL_PASSWORD are not set');
+let _mail: { transporter: Transporter; from: string } | null = null;
+function getMailer(): { transporter: Transporter; from: string } {
+  if (!_mail) {
+    const settings = newsletterSmtp();
+    if (!settings) {
+      throw new HttpError(500, 'Newsletter email is not configured (SMTP_USER/SMTP_PASSWORD or EMAIL_USER/EMAIL_PASSWORD)');
     }
-    _transporter = nodemailer.createTransport({
-      service: 'gmail',
-      auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASSWORD },
-    });
+    _mail = { transporter: createMailTransport(settings), from: settings.from };
   }
-  return _transporter;
+  return _mail;
 }
 
 function unsubscribeUrl(email: string) {
@@ -288,9 +286,8 @@ newsletterRouter.post(
       throw new HttpError(400, 'No active subscribers to send to');
     }
 
-    const fromAddress = process.env.EMAIL_USER as string;
+    const { transporter, from: fromAddress } = getMailer();
     const fromName = `ArtistHeat Newsletter <${fromAddress}>`;
-    const transporter = getTransporter();
 
     let sent = 0;
     const errors: { email: string; error: string }[] = [];
