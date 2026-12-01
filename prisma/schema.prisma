@@ -118,6 +118,7 @@ model Article {
   spotifyUrl         String?       @map("spotify_url")
   soundcloudUrl      String?       @map("soundcloud_url")
   youtubeUrl         String?       @map("youtube_url")
+  youtubeUrl2        String?       @map("youtube_url_2")
   isFeatured         Boolean       @default(false) @map("is_featured")
   featuredOrder      Int?          @map("featured_order")
   isTrending         Boolean       @default(false) @map("is_trending")

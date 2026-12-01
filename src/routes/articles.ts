@@ -138,6 +138,11 @@ const articleWriteSchema = z.object({
     .regex(/^https:\/\/(www\.)?(youtube\.com|youtu\.be)\/.+/, 'Not a YouTube link')
     .nullable()
     .optional(),
+  youtubeUrl2: z
+    .string()
+    .regex(/^https:\/\/(www\.)?(youtube\.com|youtu\.be)\/.+/, 'Not a YouTube link')
+    .nullable()
+    .optional(),
   isFeatured: z.boolean().default(false),
   featuredOrder: z.number().int().nullable().optional(),
   editorialTypes: z.array(z.enum(EDITORIAL_TYPES)).default([]),
@@ -191,6 +196,7 @@ articlesRouter.post(
         spotifyUrl: data.spotifyUrl ?? null,
         soundcloudUrl: data.soundcloudUrl ?? null,
         youtubeUrl: data.youtubeUrl ?? null,
+        youtubeUrl2: data.youtubeUrl2 ?? null,
         isFeatured: canFeature ? data.isFeatured : false,
         featuredOrder: canFeature ? (data.featuredOrder ?? null) : null,
         isTrending: data.isTrending,
@@ -288,6 +294,7 @@ articlesRouter.put(
           ...(data.spotifyUrl !== undefined && { spotifyUrl: data.spotifyUrl }),
           ...(data.soundcloudUrl !== undefined && { soundcloudUrl: data.soundcloudUrl }),
           ...(data.youtubeUrl !== undefined && { youtubeUrl: data.youtubeUrl }),
+          ...(data.youtubeUrl2 !== undefined && { youtubeUrl2: data.youtubeUrl2 }),
           ...(data.isFeatured !== undefined && { isFeatured: data.isFeatured }),
           ...(data.featuredOrder !== undefined && { featuredOrder: data.featuredOrder }),
           ...(data.isTrending !== undefined && { isTrending: data.isTrending }),
