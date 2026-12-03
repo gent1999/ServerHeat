@@ -405,6 +405,9 @@ model Payout {
 enum SubmissionType {
   free
   priority
+  // Double Feature Bundle: one $10 payment (created by Server808) covering one
+  // Cry808 + one ArtistHeat article; this row records the $5 ArtistHeat share.
+  bundle
 
   @@map("submission_type")
 }
@@ -435,6 +438,10 @@ model MusicSubmission {
   paymentAmount    Int              @default(0) @map("payment_amount")
   paymentId        String?          @map("payment_id")
   stripeSessionId  String?          @map("stripe_session_id")
+  // Double Feature Bundle only (NULL otherwise): shared reference with the
+  // Cry808 submission, and that submission's id in Server808's database.
+  bundleRef        String?          @unique @map("bundle_ref")
+  bundlePartnerId  BigInt?          @map("bundle_partner_id")
   // Free text, not an enum -- mirrors Server808: 'free' | 'pending' |
   // 'completed' | 'abandoned'. Only the Stripe webhook ever sets 'completed'.
   paymentStatus    String           @default("pending") @map("payment_status")

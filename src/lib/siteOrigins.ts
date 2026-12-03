@@ -16,3 +16,13 @@ export const SITE_RETURN_PATHS: Record<string, string> = {
 };
 
 export const ALLOWED_ORIGINS = Object.keys(SITE_RETURN_PATHS);
+
+// Origins allowed to start a Double Feature Bundle (PluggPress only; the
+// Checkout itself, and its return URL, belong to Server808).
+export const BUNDLE_ORIGINS: string[] = [
+  'https://pluggpress.com',
+  'https://www.pluggpress.com',
+  // Local dev
+  'http://localhost:5173',
+  'http://localhost:5174',
+];

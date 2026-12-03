@@ -18,7 +18,7 @@ function sessionWhere(match: SessionMatch) {
 
 export const prismaWebhookStore: WebhookStore<MusicSubmission> = {
   find: (id) =>
-    prisma.musicSubmission.findUnique({ where: { id }, select: { id: true, stripeSessionId: true, paymentStatus: true } }),
+    prisma.musicSubmission.findUnique({ where: { id }, select: { id: true, stripeSessionId: true, paymentStatus: true, submissionType: true, bundleRef: true } }),
 
   async markCompleted(match, data) {
     const { count } = await prisma.musicSubmission.updateMany({
@@ -28,6 +28,9 @@ export const prismaWebhookStore: WebhookStore<MusicSubmission> = {
         paymentAmount: data.amountTotal,
         paymentId: data.paymentIntentId,
         stripeSessionId: match.sessionId,
+        // Bundle only (see lib/bundle.ts); absent for single submissions.
+        ...(data.imageUrl ? { imageUrl: data.imageUrl } : {}),
+        ...(data.bundlePartnerId != null ? { bundlePartnerId: data.bundlePartnerId } : {}),
       },
     });
     return count === 1 ? prisma.musicSubmission.findUnique({ where: { id: match.id } }) : null;
@@ -37,13 +40,18 @@ export const prismaWebhookStore: WebhookStore<MusicSubmission> = {
     // Only touch it if still pending -- never clobber a completed payment.
     const { count } = await prisma.musicSubmission.updateMany({
       where: { id: match.id, paymentStatus: 'pending', ...sessionWhere(match) },
-      data: { paymentStatus: 'abandoned' },
+      // stripeSessionId: already equal for single submissions; recorded here for
+      // bundle rows, whose session was created by Server808.
+      data: { paymentStatus: 'abandoned', stripeSessionId: match.sessionId },
     });
     return count === 1;
   },
 };
 
 async function notifyCompleted(submission: MusicSubmission) {
+  // Bundles never email from here: Server808 sends the bundle's one customer
+  // confirmation and one internal notification (see lib/bundle.ts).
+  if (submission.submissionType === 'bundle') return;
   // Must be awaited, not fire-and-forget -- on Vercel's serverless runtime the
   // function execution can freeze the instant the response is sent.
   await Promise.all([

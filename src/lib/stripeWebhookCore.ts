@@ -1,4 +1,5 @@
 import type Stripe from 'stripe';
+import { BUNDLE_ISSUER, BUNDLE_KIND, BUNDLE_REF, BUNDLE_SHARE_CENTS, PARTNER_ID, checkBundlePayment, isHttpUrl } from './bundle';
 
 // ServerHeat shares one Stripe account with Server808 (Cry808 / PluggPress /
 // LowKeyGrid / 2KOveralls). Stripe delivers every subscribed event in the
@@ -11,6 +12,13 @@ import type Stripe from 'stripe';
 //      stored when we created that session.
 // Anything else is acknowledged with 200 (so Stripe stops retrying) and
 // changes nothing.
+//
+// Double Feature Bundle sessions (metadata.bundle, see lib/bundle.ts) are the
+// one exception to rule 1: Server808 creates them, and they carry our
+// submission's id as artistheat_submission_id (never submission_id, which is
+// Server808's). They may only touch a 'bundle' row with the same bundle_ref,
+// and a completed one must be exactly the bundle price. The row records its
+// $5 share, and no email is sent here (Server808 sends the bundle's emails).
 export const STRIPE_SOURCE = 'serverheat';
 
 export type WebhookOutcome =
@@ -23,12 +31,25 @@ export type WebhookOutcome =
   | 'ignored_no_submission_id'
   | 'ignored_unknown_submission'
   | 'ignored_session_mismatch'
-  | 'ignored_unpaid';
+  | 'ignored_unpaid'
+  | 'ignored_bundle_mismatch'
+  | 'ignored_wrong_currency'
+  | 'ignored_wrong_amount';
 
 export interface StoredSubmission {
   id: bigint;
   stripeSessionId: string | null;
   paymentStatus: string;
+  submissionType?: string | null;
+  bundleRef?: string | null;
+}
+
+export interface CompletedData {
+  amountTotal: number;
+  paymentIntentId: string | null;
+  /** Bundle only: the artwork Server808 uploaded once, and its submission id. */
+  imageUrl?: string | null;
+  bundlePartnerId?: bigint | null;
 }
 
 export interface SessionMatch {
@@ -42,7 +63,7 @@ export interface SessionMatch {
 export interface WebhookStore<Row> {
   find(id: bigint): Promise<StoredSubmission | null>;
   /** Conditionally mark completed; returns the updated row, or null if nothing changed. */
-  markCompleted(match: SessionMatch, data: { amountTotal: number; paymentIntentId: string | null }): Promise<Row | null>;
+  markCompleted(match: SessionMatch, data: CompletedData): Promise<Row | null>;
   /** Conditionally mark a still-pending submission abandoned; returns whether a row changed. */
   markAbandoned(match: SessionMatch): Promise<boolean>;
 }
@@ -60,6 +81,7 @@ export async function processStripeEvent<Row>(event: Stripe.Event, deps: Webhook
   }
   const session = event.data.object as Stripe.Checkout.Session;
   const source = session.metadata?.source;
+  if (session.metadata?.bundle) return processBundleEvent(event, session, deps);
   if (source && source !== STRIPE_SOURCE) return 'ignored_other_source';
 
   const rawId = session.metadata?.submission_id;
@@ -68,6 +90,8 @@ export async function processStripeEvent<Row>(event: Stripe.Event, deps: Webhook
 
   const stored = await deps.store.find(id);
   if (!stored) return 'ignored_unknown_submission';
+  // A bundle row is only ever completed by its own (Server808) bundle session.
+  if (stored.submissionType === 'bundle') return 'ignored_bundle_mismatch';
 
   const allowMissingStoredSession = stored.stripeSessionId === null && source === STRIPE_SOURCE;
   if (stored.stripeSessionId !== session.id && !allowMissingStoredSession) return 'ignored_session_mismatch';
@@ -88,4 +112,39 @@ export async function processStripeEvent<Row>(event: Stripe.Event, deps: Webhook
   if (!row) return 'duplicate';
   await deps.notifyCompleted(row);
   return 'completed';
+}
+
+async function processBundleEvent<Row>(event: Stripe.Event, session: Stripe.Checkout.Session, deps: WebhookDeps<Row>): Promise<WebhookOutcome> {
+  const md = session.metadata ?? {};
+  if (md.bundle !== BUNDLE_KIND || md.source !== BUNDLE_ISSUER) return 'ignored_other_source';
+  const rawId = md.artistheat_submission_id;
+  if (!rawId || !PARTNER_ID.test(rawId)) return 'ignored_no_submission_id';
+  const id = BigInt(rawId);
+
+  const stored = await deps.store.find(id);
+  if (!stored) return 'ignored_unknown_submission';
+  if (stored.submissionType !== 'bundle' || !BUNDLE_REF.test(md.bundle_ref ?? '') || stored.bundleRef !== md.bundle_ref) {
+    return 'ignored_bundle_mismatch';
+  }
+  // The session ID is first stored here (Server808 created the session), so a
+  // NULL stored ID is expected; once stored, it must match.
+  if (stored.stripeSessionId !== null && stored.stripeSessionId !== session.id) return 'ignored_session_mismatch';
+  const match: SessionMatch = { id, sessionId: session.id, allowMissingStoredSession: true };
+
+  if (event.type === 'checkout.session.expired') {
+    return (await deps.store.markAbandoned(match)) ? 'abandoned' : 'not_pending';
+  }
+
+  const problem = checkBundlePayment(session);
+  if (problem) return problem;
+  if (stored.paymentStatus === 'completed') return 'duplicate';
+  const partner = md.submission_id && PARTNER_ID.test(md.submission_id) ? BigInt(md.submission_id) : null;
+  const row = await deps.store.markCompleted(match, {
+    amountTotal: BUNDLE_SHARE_CENTS,
+    paymentIntentId: typeof session.payment_intent === 'string' ? session.payment_intent : null,
+    imageUrl: isHttpUrl(md.image_url) ? md.image_url : null,
+    bundlePartnerId: partner,
+  });
+  // No notifyCompleted: Server808 sends the bundle's single set of emails.
+  return row ? 'completed' : 'duplicate';
 }

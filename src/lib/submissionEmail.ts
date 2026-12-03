@@ -22,7 +22,7 @@ interface SubmissionEmailData {
   artistName: string;
   email: string;
   title: string;
-  submissionType: 'free' | 'priority';
+  submissionType: 'free' | 'priority' | 'bundle';
   paymentAmount: number;
   content: string;
   youtubeUrl?: string | null;
@@ -35,6 +35,7 @@ interface SubmissionEmailData {
 }
 
 function typeLabel(type: string) {
+  if (type === 'bundle') return '🎬 Double Feature (Cry808 + ArtistHeat)';
   return type === 'priority' ? '⚡ Priority (Skip the Line)' : '📬 Free Submission';
 }
 

@@ -15,6 +15,7 @@ import { financeRouter } from './routes/finance';
 import { newsletterRouter } from './routes/newsletter';
 import { adsRouter } from './routes/ads';
 import { submissionsRouter } from './routes/submissions';
+import { bundlesRouter } from './routes/bundles';
 import { handleStripeWebhook } from './routes/stripeWebhook';
 import { errorHandler } from './middleware/error-handler';
 import { ALLOWED_ORIGINS } from './lib/siteOrigins';
@@ -45,5 +46,6 @@ app.use('/api/finance', financeRouter);
 app.use('/api/newsletter', newsletterRouter);
 app.use('/api/ads', adsRouter);
 app.use('/api/submissions', submissionsRouter);
+app.use('/api/bundles', bundlesRouter);
 
 app.use(errorHandler);
