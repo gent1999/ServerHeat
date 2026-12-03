@@ -17,6 +17,7 @@ import { prisma } from '../lib/prisma';
 import { prismaWebhookStore } from '../routes/stripeWebhook';
 import { processStripeEvent, WebhookStore } from '../lib/stripeWebhookCore';
 import { BUNDLE_ISSUER, BUNDLE_KIND, PARTNER_ID } from '../lib/bundle';
+import { webhookHeld } from '../lib/bundleReconciler';
 
 type Result = Record<string, string | undefined>;
 
@@ -27,6 +28,7 @@ export async function reconcileBundles<Row>(opts: {
   days?: number;
   log?: (line: string) => void;
 }): Promise<Result[]> {
+  if (opts.apply && webhookHeld()) throw new Error('STRIPE_WEBHOOK_MODE is hold: not applying anything (report mode still works)');
   const store = (opts.store ?? prismaWebhookStore) as WebhookStore<Row>;
   const log = opts.log ?? console.log;
   const since = Math.floor(Date.now() / 1000) - (opts.days ?? 14) * 86400;
