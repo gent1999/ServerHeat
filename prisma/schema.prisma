@@ -320,6 +320,9 @@ enum ExpenseCategory {
   software
   ads
   other
+  // Buying a site/brand: counts in lifetime totals, shown apart from
+  // operating expenses (prisma/sql/add-expense-acquisition.sql).
+  acquisition
 
   @@map("expense_category")
 }

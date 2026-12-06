@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../../lib/prisma';
 import { requireAuth } from '../../middleware/auth';
 import { asyncHandler, HttpError } from '../../middleware/error-handler';
-import { num, round2, monthKey, MONTH_LABELS } from '../../lib/finance-helpers';
+import { ACQUISITION, num, round2, monthKey, ymdUTC, MONTH_LABELS } from '../../lib/finance-helpers';
 
 export const financeTrendRouter = Router();
 
@@ -37,7 +37,8 @@ financeTrendRouter.get(
       }),
       prisma.expense.findMany({
         where: { createdAt: { gte: rangeStart, lt: rangeEnd } },
-        select: { createdAt: true, amount: true },
+        select: { id: true, createdAt: true, amount: true, category: true, name: true, vendor: true },
+        orderBy: { createdAt: 'asc' },
       }),
       prisma.revenueEntry.aggregate({ _min: { date: true } }),
       prisma.expense.aggregate({ _min: { createdAt: true } }),
@@ -48,10 +49,23 @@ financeTrendRouter.get(
       const key = monthKey(entry.date);
       revenueByKey.set(key, (revenueByKey.get(key) ?? 0) + num(entry.netAmount));
     }
+    // `expenses` = operating expenses only. Acquisitions are listed on their
+    // own (and summed per month in `acquisitions`) so the chart can mark them
+    // without one large purchase flattening the normal revenue/expense lines.
     const expensesByKey = new Map<string, number>();
+    const acquisitionsByKey = new Map<string, number>();
+    const acquisitions: { id: bigint; date: string; month: string; amount: number; name: string; vendor: string | null }[] = [];
     for (const expense of expenses) {
       const key = monthKey(expense.createdAt);
-      expensesByKey.set(key, (expensesByKey.get(key) ?? 0) + num(expense.amount));
+      if (expense.category === ACQUISITION) {
+        acquisitionsByKey.set(key, (acquisitionsByKey.get(key) ?? 0) + num(expense.amount));
+        acquisitions.push({
+          id: expense.id, date: ymdUTC(expense.createdAt), month: key,
+          amount: round2(num(expense.amount)), name: expense.name, vendor: expense.vendor,
+        });
+      } else {
+        expensesByKey.set(key, (expensesByKey.get(key) ?? 0) + num(expense.amount));
+      }
     }
 
     // Continuous timeline: every month in range gets an entry even with
@@ -60,7 +74,11 @@ financeTrendRouter.get(
       const key = `${year}-${String(month + 1).padStart(2, '0')}`;
       const revenue = round2(revenueByKey.get(key) ?? 0);
       const expensesTotal = round2(expensesByKey.get(key) ?? 0);
-      return { month: key, label: MONTH_LABELS[month], revenue, expenses: expensesTotal, profit: round2(revenue - expensesTotal) };
+      const acquisitionsTotal = round2(acquisitionsByKey.get(key) ?? 0);
+      return {
+        month: key, label: MONTH_LABELS[month], revenue, expenses: expensesTotal, acquisitions: acquisitionsTotal,
+        profit: round2(revenue - expensesTotal - acquisitionsTotal),
+      };
     });
 
     const currentYear = now.getUTCFullYear();
@@ -71,6 +89,6 @@ financeTrendRouter.get(
     const availableYears: number[] = [];
     for (let y = currentYear; y >= minYear; y--) availableYears.push(y);
 
-    res.json({ trend, availableYears, range: rangeParam });
+    res.json({ trend, acquisitions, availableYears, range: rangeParam });
   })
 );

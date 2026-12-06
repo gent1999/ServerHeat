@@ -27,7 +27,15 @@ export function monthKey(d: Date): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
-export const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Expense category for buying a site/brand: included in lifetime totals but
+// kept apart from operating expenses (KPIs, "this month", the monthly chart).
+export const ACQUISITION = 'acquisition' as const;
+
+export function ymdUTC(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+export const MONTH_LABELS =['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 // $queryRaw/$executeRaw run outside the typed Prisma Client's own schema
 // resolution -- unqualified table names fail against this project's

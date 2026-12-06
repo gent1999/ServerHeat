@@ -39,7 +39,7 @@ financeExpensesRouter.get(
 
 const expenseWriteSchema = z.object({
   name: z.string().min(1),
-  category: z.enum(['domain', 'hosting', 'software', 'ads', 'other']).default('other'),
+  category: z.enum(['domain', 'hosting', 'software', 'ads', 'other', 'acquisition']).default('other'),
   amount: z.number(),
   billingCycle: z.enum(['one_time', 'monthly', 'yearly']).default('one_time'),
   vendor: z.string().nullable().optional(),

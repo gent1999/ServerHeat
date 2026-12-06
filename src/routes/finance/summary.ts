@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { prisma } from '../../lib/prisma';
 import { requireAuth } from '../../middleware/auth';
 import { asyncHandler } from '../../middleware/error-handler';
-import { num, round2, startOfUTCDate } from '../../lib/finance-helpers';
+import { ACQUISITION, num, round2, startOfUTCDate } from '../../lib/finance-helpers';
 
 export const financeSummaryRouter = Router();
 
@@ -33,7 +33,11 @@ financeSummaryRouter.get(
       }),
       prisma.revenueEntry.aggregate({ where: { paymentStatus: 'paid' }, _sum: { netAmount: true } }),
       prisma.revenueEntry.aggregate({ where: { paymentStatus: 'pending' }, _sum: { netAmount: true } }),
-      prisma.expense.aggregate({ _sum: { amount: true } }),
+      // Operating expenses and acquisitions are summed separately (see ACQUISITION).
+      Promise.all([
+        prisma.expense.aggregate({ where: { category: { not: ACQUISITION } }, _sum: { amount: true } }),
+        prisma.expense.aggregate({ where: { category: ACQUISITION }, _sum: { amount: true } }),
+      ]),
       prisma.revenueEntry.aggregate({
         where: { paymentStatus: { not: 'cancelled' }, date: { gte: monthStart, lt: nextMonthStart } },
         _sum: { netAmount: true },
@@ -43,7 +47,7 @@ financeSummaryRouter.get(
         _sum: { netAmount: true },
       }),
       prisma.expense.aggregate({
-        where: { createdAt: { gte: monthStart, lt: nextMonthStart } },
+        where: { createdAt: { gte: monthStart, lt: nextMonthStart }, category: { not: ACQUISITION } },
         _sum: { amount: true },
       }),
       prisma.revenueSource.findMany({
@@ -65,7 +69,11 @@ financeSummaryRouter.get(
     const totalNetRevenue = round2(num(revenueAgg._sum.netAmount));
     const paidRevenue = round2(num(paidAgg._sum.netAmount));
     const pendingRevenue = round2(num(pendingAgg._sum.netAmount));
-    const totalExpenses = round2(num(expenseAgg._sum.amount));
+    const [operatingAgg, acquisitionAgg] = expenseAgg;
+    const operatingExpenses = round2(num(operatingAgg._sum.amount));
+    const acquisitions = round2(num(acquisitionAgg._sum.amount));
+    // Lifetime totals still include acquisitions.
+    const totalExpenses = round2(operatingExpenses + acquisitions);
     const currentMonthRevenue = round2(num(currentMonthRevenueAgg._sum.netAmount));
     const lastMonthRevenue = round2(num(lastMonthRevenueAgg._sum.netAmount));
     const monthlyExpenses = round2(num(currentMonthExpenseAgg._sum.amount));
@@ -104,6 +112,8 @@ financeSummaryRouter.get(
       paidRevenue,
       pendingRevenue,
       totalExpenses,
+      operatingExpenses,
+      acquisitions,
       lifetimeProfit: round2(totalNetRevenue - totalExpenses),
       currentMonthRevenue,
       lastMonthRevenue,
