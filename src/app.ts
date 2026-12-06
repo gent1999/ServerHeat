@@ -12,6 +12,7 @@ import { mediaRouter } from './routes/media';
 import { analyticsRouter } from './routes/analytics';
 import { settingsRouter } from './routes/settings';
 import { financeRouter } from './routes/finance';
+import { financeFeedRouter } from './routes/financeFeed';
 import { newsletterRouter } from './routes/newsletter';
 import { adsRouter } from './routes/ads';
 import { submissionsRouter } from './routes/submissions';
@@ -42,6 +43,9 @@ app.use('/api/home', homeRouter);
 app.use('/api/media', mediaRouter);
 app.use('/api/analytics', analyticsRouter);
 app.use('/api/settings', settingsRouter);
+// Read-only finance feed for the PluggPress hub (shared token, private network
+// only; see routes/financeFeed.ts). Must come before the admin finance router.
+app.use('/api/finance/feed', financeFeedRouter);
 app.use('/api/finance', financeRouter);
 app.use('/api/newsletter', newsletterRouter);
 app.use('/api/ads', adsRouter);
