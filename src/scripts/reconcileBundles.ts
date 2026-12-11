@@ -1,4 +1,4 @@
-// Double Feature Bundle reconciliation (ArtistHeat side). Mirrors Server808's
+// Bundle reconciliation (ArtistHeat side; Double Feature + Complete Press). Mirrors Server808's
 // scripts/reconcile-bundles.js.
 //
 // Re-reads recent bundle Checkout Sessions FROM STRIPE (authentic data) and
@@ -16,13 +16,14 @@ import Stripe from 'stripe';
 import { prisma } from '../lib/prisma';
 import { prismaWebhookStore } from '../routes/stripeWebhook';
 import { processStripeEvent, WebhookStore } from '../lib/stripeWebhookCore';
-import { BUNDLE_ISSUER, BUNDLE_KIND, PARTNER_ID } from '../lib/bundle';
+import { BUNDLE_ISSUER, PARTNER_ID, bundleByKind, stripeFeeCents } from '../lib/bundle';
 import { webhookHeld } from '../lib/bundleReconciler';
 
 type Result = Record<string, string | undefined>;
 
 export async function reconcileBundles<Row>(opts: {
-  stripe: Pick<Stripe, 'checkout'>;
+  stripe: Pick<Stripe, 'checkout'> & Partial<Pick<Stripe, 'paymentIntents'>>;
+  feeCents?: (session: Stripe.Checkout.Session) => Promise<number>;
   store?: WebhookStore<Row>;
   apply?: boolean;
   days?: number;
@@ -36,7 +37,7 @@ export async function reconcileBundles<Row>(opts: {
 
   for await (const session of opts.stripe.checkout.sessions.list({ created: { gte: since }, limit: 100 })) {
     const md = session.metadata ?? {};
-    if (md.bundle !== BUNDLE_KIND || md.source !== BUNDLE_ISSUER) continue;
+    if (!bundleByKind(md.bundle) || md.source !== BUNDLE_ISSUER) continue;
     if (session.status === 'open') { results.push({ session: session.id, outcome: 'still_open' }); continue; }
     const type = session.status === 'complete' ? 'checkout.session.completed' : 'checkout.session.expired';
     const id = md.artistheat_submission_id;
@@ -46,6 +47,7 @@ export async function reconcileBundles<Row>(opts: {
       outcome = await processStripeEvent({ id: `reconcile_${session.id}`, type, data: { object: session } } as unknown as Stripe.Event, {
         store,
         notifyCompleted: async () => {}, // bundles never email from ArtistHeat
+        feeCents: opts.feeCents ?? ((s) => stripeFeeCents(opts.stripe as Pick<Stripe, 'paymentIntents'>, s)),
       });
     } else {
       const want = type === 'checkout.session.completed' ? 'completed' : 'abandoned';

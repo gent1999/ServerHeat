@@ -3,7 +3,8 @@ import Stripe from 'stripe';
 import type { MusicSubmission } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { sendOwnerNotification, sendCustomerConfirmation } from '../lib/submissionEmail';
-import { processStripeEvent, SessionMatch, WebhookDeps, WebhookStore } from '../lib/stripeWebhookCore';
+import { processStripeEvent, CompletedData, SessionMatch, WebhookDeps, WebhookStore } from '../lib/stripeWebhookCore';
+import { stripeFeeCents } from '../lib/bundle';
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string);
 
@@ -21,6 +22,7 @@ export const prismaWebhookStore: WebhookStore<MusicSubmission> = {
     prisma.musicSubmission.findUnique({ where: { id }, select: { id: true, stripeSessionId: true, paymentStatus: true, submissionType: true, bundleRef: true } }),
 
   async markCompleted(match, data) {
+    if (data.finance) return markCompletedWithFinance(match, data);
     const { count } = await prisma.musicSubmission.updateMany({
       where: { id: match.id, paymentStatus: { not: 'completed' }, ...sessionWhere(match) },
       data: {
@@ -47,6 +49,44 @@ export const prismaWebhookStore: WebhookStore<MusicSubmission> = {
     return count === 1;
   },
 };
+
+// Complete Press (lib/bundle.ts): the row update and ArtistHeat's finance entry
+// (source "pluggpress.com") in ONE transaction -- the entry is created only when
+// the conditional update changed the row, so duplicate deliveries add nothing.
+const dollars = (c: number) => (Math.round(Number(c) || 0) / 100).toFixed(2);
+async function markCompletedWithFinance(match: SessionMatch, data: CompletedData) {
+  const f = data.finance!;
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.musicSubmission.updateMany({
+      where: { id: match.id, paymentStatus: { not: 'completed' }, ...sessionWhere(match) },
+      data: {
+        paymentStatus: 'completed',
+        paymentAmount: data.amountTotal,
+        paymentId: data.paymentIntentId,
+        stripeSessionId: match.sessionId,
+        ...(data.imageUrl ? { imageUrl: data.imageUrl } : {}),
+        ...(data.bundlePartnerId != null ? { bundlePartnerId: data.bundlePartnerId } : {}),
+      },
+    });
+    if (count !== 1) return null;
+    const row = await tx.musicSubmission.findUnique({ where: { id: match.id } });
+    const source = await tx.revenueSource.findFirst({ where: { name: { equals: 'pluggpress.com', mode: 'insensitive' } }, orderBy: { id: 'asc' }, select: { id: true } });
+    await tx.revenueEntry.create({
+      data: {
+        sourceId: source?.id ?? null,
+        articleTitle: row?.title ?? null,
+        clientName: row?.artistName ?? null,
+        grossAmount: dollars(f.grossCents),
+        feeAmount: dollars(f.feeCents),
+        netAmount: dollars(f.grossCents - f.feeCents),
+        paymentStatus: 'paid',
+        payoutStatus: 'not_ready',
+        notes: `${f.bundleName}: ArtistHeat share $${dollars(f.grossCents)} of $${dollars(f.totalCents)} (one Stripe payment; Stripe fee split once across the three services; sales tax $${dollars(f.taxCents)} collected separately, not revenue). Checkout ${match.sessionId}`,
+      },
+    });
+    return row;
+  });
+}
 
 async function notifyCompleted(submission: MusicSubmission) {
   // Bundles never email from here: Server808 sends the bundle's one customer
@@ -119,4 +159,5 @@ export const handleStripeWebhook = createStripeWebhookHandler<MusicSubmission>({
     stripe.webhooks.constructEvent(rawBody, signature as string, process.env.STRIPE_WEBHOOK_SECRET as string),
   store: prismaWebhookStore,
   notifyCompleted,
+  feeCents: (session) => stripeFeeCents(stripe, session),
 });

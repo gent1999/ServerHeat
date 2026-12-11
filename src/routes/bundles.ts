@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { asyncHandler, HttpError } from '../middleware/error-handler';
 import { BUNDLE_ORIGINS } from '../lib/siteOrigins';
-import { BUNDLE_SHARE_CENTS, newBundleRef } from '../lib/bundle';
+import { BUNDLES, BundleDef, newBundleRef } from '../lib/bundle';
 
 // -- @route POST /api/bundles/double-feature ------------------------------------
 // Step 1 of the Double Feature Bundle (see lib/bundle.ts): saves the PENDING
@@ -12,6 +12,9 @@ import { BUNDLE_SHARE_CENTS, newBundleRef } from '../lib/bundle';
 // Session. Only the Stripe webhook ever marks this row paid. Same field rules
 // as the single $5 checkout (routes/submissions.ts). The artwork is uploaded
 // once, by Server808, and attached here by the webhook.
+//
+// -- @route POST /api/bundles/complete-press ------------------------------------
+// Same step for the Complete Press Bundle ($15 before tax; cp_ reference).
 
 export const bundlesRouter = Router();
 
@@ -37,11 +40,10 @@ const bundleSchema = z
 
 const clean = (v?: string | null) => (v && v.trim() ? v.trim() : null);
 
-bundlesRouter.post(
-  '/double-feature',
-  asyncHandler(async (req, res) => {
+function createBundleSubmission(bundle: BundleDef) {
+  return asyncHandler(async (req, res) => {
     if (!BUNDLE_ORIGINS.includes(req.headers.origin as string)) {
-      throw new HttpError(403, 'The Double Feature Bundle is not available from this site.');
+      throw new HttpError(403, `The ${bundle.name} is not available from this site.`);
     }
     const data = bundleSchema.parse(req.body);
     const submission = await prisma.musicSubmission.create({
@@ -57,12 +59,15 @@ bundlesRouter.post(
         soundcloudUrl: clean(data.soundcloudUrl),
         appleMusicUrl: clean(data.appleMusicUrl),
         submissionType: 'bundle',
-        paymentAmount: BUNDLE_SHARE_CENTS,
+        paymentAmount: bundle.shareCents,
         paymentStatus: 'pending',
-        bundleRef: newBundleRef(),
+        bundleRef: newBundleRef(bundle),
       },
       select: { id: true, bundleRef: true },
     });
     res.status(201).json({ submissionId: submission.id.toString(), bundleRef: submission.bundleRef });
-  })
-);
+  });
+}
+
+bundlesRouter.post('/double-feature', createBundleSubmission(BUNDLES.double_feature));
+bundlesRouter.post('/complete-press', createBundleSubmission(BUNDLES.complete_press));
