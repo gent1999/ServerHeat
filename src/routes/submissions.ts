@@ -8,21 +8,53 @@ import { asyncHandler, HttpError } from '../middleware/error-handler';
 import { sendOwnerNotification, sendCustomerConfirmation } from '../lib/submissionEmail';
 import { SITE_RETURN_PATHS } from '../lib/siteOrigins';
 import { STRIPE_SOURCE } from '../lib/stripeWebhookCore';
+import { isCloud808Configured, presignImageUpload, UploadTypeError } from '../lib/cloud808';
 
 export const submissionsRouter = Router();
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY as string);
 const SUBMISSIONS_FOLDER = 'artistheat/submissions';
 const PRIORITY_AMOUNT_CENTS = 500; // $5, matches the Stripe price below
+const SUBMISSION_MAX_BYTES = 10 * 1024 * 1024;
 
-// -- Cloudinary signed upload (public, scoped to its own folder) -----------
+// Public uploads now land on our own disk (Cloud808), so cap how many upload
+// authorizations one visitor can request: 30 per hour per IP. The edge always
+// sets X-Real-IP (artistheat.com is DNS-only, nginx in front of the API).
+const SIGN_LIMIT = 30;
+const SIGN_WINDOW_MS = 60 * 60 * 1000;
+const signHits = new Map<string, { n: number; reset: number }>();
+function overSignLimit(ip: string): boolean {
+  const now = Date.now();
+  if (signHits.size > 5000) for (const [k, v] of signHits) if (v.reset < now) signHits.delete(k);
+  const hit = signHits.get(ip);
+  if (!hit || hit.reset < now) { signHits.set(ip, { n: 1, reset: now + SIGN_WINDOW_MS }); return false; }
+  hit.n += 1;
+  return hit.n > SIGN_LIMIT;
+}
+
+// -- Signed image upload (public, scoped to its own folder) -----------------
 // Mirrors routes/media.ts's admin upload-signature, but unauthenticated --
-// submitters aren't logged in. Scoped to its own folder so it can never
+// submitters aren't logged in. Scoped to submissions/ (Cloud808) or its own
+// Cloudinary folder (legacy clients that send no contentType), so it can never
 // write into admin-managed article media.
 
 submissionsRouter.post(
   '/upload-signature',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const contentType = typeof req.body?.contentType === 'string' ? req.body.contentType : '';
+    if (contentType && isCloud808Configured()) {
+      if (overSignLimit(req.get('x-real-ip') || req.ip || 'unknown')) {
+        res.status(429).json({ error: 'Too many uploads. Please try again later.' });
+        return;
+      }
+      try {
+        res.json(presignImageUpload('submissions', contentType, SUBMISSION_MAX_BYTES));
+      } catch (err) {
+        if (err instanceof UploadTypeError) { res.status(400).json({ error: err.message }); return; }
+        throw err;
+      }
+      return;
+    }
     const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
     const apiKey = process.env.CLOUDINARY_API_KEY;
     const apiSecret = process.env.CLOUDINARY_API_SECRET;

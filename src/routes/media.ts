@@ -4,20 +4,34 @@ import crypto from 'crypto';
 import { prisma } from '../lib/prisma';
 import { requireAuth } from '../middleware/auth';
 import { asyncHandler } from '../middleware/error-handler';
+import { isCloud808Configured, presignImageUpload, UploadTypeError } from '../lib/cloud808';
 
 export const mediaRouter = Router();
 
 const CLOUDINARY_FOLDER = 'artistheat';
+const ADMIN_MAX_BYTES = 25 * 1024 * 1024;
 
-// POST /api/media/upload-signature -- admin only. Cloudinary's API secret
-// never leaves the server: we sign a short-lived upload authorization here,
-// and the browser uploads the file bytes straight to Cloudinary with it.
-// That keeps large image uploads off Vercel's serverless request-body limit
-// entirely (the file never passes through our function).
+// POST /api/media/upload-signature -- admin only. Signs a short-lived upload
+// authorization; the browser then uploads the file bytes straight to storage,
+// so they never pass through the API.
+//   body { contentType }  -> Cloud808 (media.artistheat.com): { provider, url, fields, publicUrl, maxBytes }
+//   no contentType        -> legacy Cloudinary signature, for a frontend that
+//                            predates Cloud808 (kept so deploys/rollbacks can
+//                            happen in either order).
 mediaRouter.post(
   '/upload-signature',
   requireAuth,
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
+    const contentType = typeof req.body?.contentType === 'string' ? req.body.contentType : '';
+    if (contentType && isCloud808Configured()) {
+      try {
+        res.json(presignImageUpload('uploads', contentType, ADMIN_MAX_BYTES));
+      } catch (err) {
+        if (err instanceof UploadTypeError) { res.status(400).json({ error: err.message }); return; }
+        throw err;
+      }
+      return;
+    }
     const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
     const apiKey = process.env.CLOUDINARY_API_KEY;
     const apiSecret = process.env.CLOUDINARY_API_SECRET;
