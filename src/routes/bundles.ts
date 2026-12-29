@@ -71,3 +71,5 @@ function createBundleSubmission(bundle: BundleDef) {
 
 bundlesRouter.post('/double-feature', createBundleSubmission(BUNDLES.double_feature));
 bundlesRouter.post('/complete-press', createBundleSubmission(BUNDLES.complete_press));
+// 3 in 1 Press Bundle ($13, tp_ reference): Cry808 + ArtistHeat + 2K Overalls.
+bundlesRouter.post('/triple-press', createBundleSubmission(BUNDLES.triple_press));

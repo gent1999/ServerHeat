@@ -16,11 +16,13 @@ import type Stripe from 'stripe';
 //                        BEFORE tax: Stripe Tax adds tax on top. Each business
 //                        also gets its finance entry, with its share of the ONE
 //                        Stripe fee (feeShareCents).
+//   triple_press    $13  Cry808 + ArtistHeat + 2K Overalls (tp_...), the 3 in 1
+//                        Press Bundle; ArtistHeat's share is $4.33.
 
 export interface BundleDef {
-  kind: 'double_feature' | 'complete_press';
+  kind: 'double_feature' | 'complete_press' | 'triple_press';
   name: string;
-  prefix: 'df' | 'cp';
+  prefix: 'df' | 'cp' | 'tp';
   priceCents: number;
   shareCents: number;
   automaticTax: boolean;
@@ -30,12 +32,13 @@ export interface BundleDef {
 export const BUNDLES: Record<BundleDef['kind'], BundleDef> = {
   double_feature: { kind: 'double_feature', name: 'Double Feature Bundle', prefix: 'df', priceCents: 1000, shareCents: 500, automaticTax: false, financeEntry: false },
   complete_press: { kind: 'complete_press', name: 'Complete Press Bundle', prefix: 'cp', priceCents: 1500, shareCents: 500, automaticTax: true, financeEntry: true },
+  triple_press: { kind: 'triple_press', name: '3 in 1 Press Bundle', prefix: 'tp', priceCents: 1300, shareCents: 433, automaticTax: false, financeEntry: false },
 };
 
 /** The backend that creates (and owns) bundle Checkout Sessions. */
 export const BUNDLE_ISSUER = 'server808';
 export const BUNDLE_CURRENCY = 'usd';
-export const ANY_BUNDLE_REF = /^(df|cp)_[0-9a-f]{32}$/;
+export const ANY_BUNDLE_REF = /^(df|cp|tp)_[0-9a-f]{32}$/;
 export const PARTNER_ID = /^\d{1,18}$/;
 
 // Double Feature names kept for existing callers.
