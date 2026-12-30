@@ -38,6 +38,7 @@ export async function reconcileBundles<Row>(opts: {
   for await (const session of opts.stripe.checkout.sessions.list({ created: { gte: since }, limit: 100 })) {
     const md = session.metadata ?? {};
     if (!bundleByKind(md.bundle) || md.source !== BUNDLE_ISSUER) continue;
+    if (!md.artistheat_submission_id) continue; // Double Feature without ArtistHeat (Cry808 + 2K): nothing to reconcile here
     if (session.status === 'open') { results.push({ session: session.id, outcome: 'still_open' }); continue; }
     const type = session.status === 'complete' ? 'checkout.session.completed' : 'checkout.session.expired';
     const id = md.artistheat_submission_id;

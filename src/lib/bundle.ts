@@ -18,11 +18,15 @@ import type Stripe from 'stripe';
 //                        Stripe fee (feeShareCents).
 //   triple_press    $13  Cry808 + ArtistHeat + 2K Overalls (tp_...), the 3 in 1
 //                        Press Bundle; ArtistHeat's share is $4.33.
+//   double_feature_v2 $9 Double Feature, any TWO of Cry808 / ArtistHeat / 2K Overalls
+//                        (d2_...); $4.50 each. When ArtistHeat is a pick, this backend
+//                        is called first and issues the d2_ reference. The $10
+//                        double_feature kind stays for historical/legacy orders.
 
 export interface BundleDef {
-  kind: 'double_feature' | 'complete_press' | 'triple_press';
+  kind: 'double_feature' | 'complete_press' | 'triple_press' | 'double_feature_v2';
   name: string;
-  prefix: 'df' | 'cp' | 'tp';
+  prefix: 'df' | 'cp' | 'tp' | 'd2';
   priceCents: number;
   shareCents: number;
   automaticTax: boolean;
@@ -33,12 +37,13 @@ export const BUNDLES: Record<BundleDef['kind'], BundleDef> = {
   double_feature: { kind: 'double_feature', name: 'Double Feature Bundle', prefix: 'df', priceCents: 1000, shareCents: 500, automaticTax: false, financeEntry: false },
   complete_press: { kind: 'complete_press', name: 'Complete Press Bundle', prefix: 'cp', priceCents: 1500, shareCents: 500, automaticTax: true, financeEntry: true },
   triple_press: { kind: 'triple_press', name: '3 in 1 Press Bundle', prefix: 'tp', priceCents: 1300, shareCents: 433, automaticTax: false, financeEntry: false },
+  double_feature_v2: { kind: 'double_feature_v2', name: 'Double Feature Bundle', prefix: 'd2', priceCents: 900, shareCents: 450, automaticTax: false, financeEntry: false },
 };
 
 /** The backend that creates (and owns) bundle Checkout Sessions. */
 export const BUNDLE_ISSUER = 'server808';
 export const BUNDLE_CURRENCY = 'usd';
-export const ANY_BUNDLE_REF = /^(df|cp|tp)_[0-9a-f]{32}$/;
+export const ANY_BUNDLE_REF = /^(df|cp|tp|d2)_[0-9a-f]{32}$/;
 export const PARTNER_ID = /^\d{1,18}$/;
 
 // Double Feature names kept for existing callers.
