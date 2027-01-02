@@ -152,6 +152,7 @@ const articleWriteSchema = z.object({
   primaryCategoryId: z.number().int().nullable().optional(),
   tagIds: z.array(z.number().int()).default([]),
   galleryImageIds: z.array(z.number().int()).max(3, 'At most 3 extra photos').default([]),
+  mediaPartnerId: z.number().int().positive().nullable().optional(),
 });
 
 function categoryRelationWrites(categoryIds: number[], primaryCategoryId?: number | null) {
@@ -159,6 +160,13 @@ function categoryRelationWrites(categoryIds: number[], primaryCategoryId?: numbe
     categoryId,
     isPrimary: categoryId === primaryCategoryId,
   }));
+}
+
+// A media partner's landing page lives at /<partner slug>, the same URL space
+// as articles -- keep a new/renamed article from shadowing it.
+async function assertSlugNotPartner(slug: string) {
+  const partner = await prisma.mediaPartner.findUnique({ where: { slug }, select: { id: true } });
+  if (partner) throw new HttpError(409, `The URL /${slug} belongs to a media partner page`);
 }
 
 function galleryRelationWrites(mediaIds: number[]) {
@@ -174,6 +182,7 @@ articlesRouter.post(
   asyncHandler(async (req: AuthedRequest, res) => {
     const data = articleWriteSchema.parse(req.body);
     const canFeature = req.admin!.role === 'admin';
+    await assertSlugNotPartner(data.slug);
 
     const article = await prisma.article.create({
       data: {
@@ -202,6 +211,7 @@ articlesRouter.post(
         isTrending: data.isTrending,
         isEditorsPick: data.isEditorsPick,
         publishedByAdminId: req.admin!.id,
+        mediaPartnerId: data.mediaPartnerId ?? null,
         articleCategories: { create: categoryRelationWrites(data.categoryIds, data.primaryCategoryId) },
         articleTags: { create: data.tagIds.map((tagId) => ({ tagId })) },
         articleEditorialTypes: { create: data.editorialTypes.map((editorialType) => ({ editorialType })) },
@@ -231,6 +241,7 @@ articlesRouter.put(
 
     const existing = await prisma.article.findUnique({ where: { id }, select: { slug: true } });
     if (!existing) throw new HttpError(404, 'Article not found');
+    if (data.slug !== undefined && data.slug !== existing.slug) await assertSlugNotPartner(data.slug);
 
     const article = await prisma.$transaction(async (tx) => {
       // A slug change breaks any link already shared/indexed under the old
@@ -299,6 +310,7 @@ articlesRouter.put(
           ...(data.featuredOrder !== undefined && { featuredOrder: data.featuredOrder }),
           ...(data.isTrending !== undefined && { isTrending: data.isTrending }),
           ...(data.isEditorsPick !== undefined && { isEditorsPick: data.isEditorsPick }),
+          ...(data.mediaPartnerId !== undefined && { mediaPartnerId: data.mediaPartnerId }),
           updatedAt: new Date(),
         },
         select: articleDetail,

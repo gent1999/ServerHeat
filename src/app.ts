@@ -15,6 +15,7 @@ import { financeRouter } from './routes/finance';
 import { financeFeedRouter } from './routes/financeFeed';
 import { newsletterRouter } from './routes/newsletter';
 import { adsRouter } from './routes/ads';
+import { mediaPartnersRouter } from './routes/mediaPartners';
 import { submissionsRouter } from './routes/submissions';
 import { bundlesRouter } from './routes/bundles';
 import { handleStripeWebhook } from './routes/stripeWebhook';
@@ -49,6 +50,7 @@ app.use('/api/finance/feed', financeFeedRouter);
 app.use('/api/finance', financeRouter);
 app.use('/api/newsletter', newsletterRouter);
 app.use('/api/ads', adsRouter);
+app.use('/api/media-partners', mediaPartnersRouter);
 app.use('/api/submissions', submissionsRouter);
 app.use('/api/bundles', bundlesRouter);
 

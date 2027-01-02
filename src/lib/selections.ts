@@ -38,4 +38,7 @@ export const articleDetailSelect = {
     select: { media: { select: { id: true, sourceUrl: true, altText: true } } },
     orderBy: { position: 'asc' },
   },
+  // Co-branded partnership banner on the article page (null = no partner).
+  mediaPartnerId: true,
+  mediaPartner: { select: { id: true, name: true, slug: true, logoUrl: true, designation: true, isActive: true } },
 } as const;

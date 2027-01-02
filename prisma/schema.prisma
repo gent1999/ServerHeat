@@ -124,11 +124,13 @@ model Article {
   isTrending         Boolean       @default(false) @map("is_trending")
   isEditorsPick      Boolean       @default(false) @map("is_editors_pick")
   publishedByAdminId BigInt?       @map("published_by_admin_id")
+  mediaPartnerId     BigInt?       @map("media_partner_id")
   createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
   author                Author?                @relation(fields: [authorId], references: [id], onDelete: SetNull)
   featuredImage         Media?                 @relation(fields: [featuredImageId], references: [id], onDelete: SetNull)
   publishedByAdmin      AdminUser?             @relation("ArticlePublisher", fields: [publishedByAdminId], references: [id], onDelete: SetNull)
+  mediaPartner          MediaPartner?          @relation(fields: [mediaPartnerId], references: [id], onDelete: SetNull)
   articleCategories     ArticleCategory[]
   articleTags           ArticleTag[]
   articleEditorialTypes ArticleEditorialType[]
@@ -136,7 +138,34 @@ model Article {
 
   @@index([status, publishedAt(sort: Desc)])
   @@index([authorId])
+  @@index([mediaPartnerId, status, publishedAt(sort: Desc)])
   @@map("articles")
+}
+
+// Media partnerships (e.g. The Two Artist Podcast). A partner owns a set of
+// articles (articles.media_partner_id) and gets a branded homepage column
+// (at most one partner has showOnHomepage) plus a landing page at
+// /<slug>. socialLinks is a flat { platform: url } object.
+model MediaPartner {
+  id                 BigInt    @id @default(autoincrement())
+  name               String
+  slug               String    @unique
+  designation        String    @default("Official Media Partner")
+  tagline            String?
+  logoUrl            String?   @map("logo_url")
+  description        String?
+  socialLinks        Json      @default("{}") @map("social_links")
+  episodeTitle       String?   @map("episode_title")
+  episodeDescription String?   @map("episode_description")
+  episodeUrl         String?   @map("episode_url")
+  isActive           Boolean   @default(true) @map("is_active")
+  showOnHomepage     Boolean   @default(false) @map("show_on_homepage")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  articles Article[]
+
+  @@map("media_partners")
 }
 
 // Many-to-many, mirroring ArticleCategory -- an article can carry several
